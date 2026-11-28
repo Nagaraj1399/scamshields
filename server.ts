@@ -1,5 +1,6 @@
 import "dotenv/config";
 import express from "express";
+import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { createServer as createViteServer } from "vite";
@@ -14,6 +15,21 @@ async function startServer() {
 
   // Mount API routes
   app.use("/api", createApiRouter());
+
+  // Direct download routes for Kaggle submission archives (no secrets included)
+  const ALLOWED_DOWNLOADS: Record<string, string> = {
+    "scamshield-repo.zip": path.resolve(process.cwd(), "kaggle-submission", "scamshield-repo.zip"),
+    "scamshield-code.zip": path.resolve(process.cwd(), "kaggle-submission", "scamshield-code.zip"),
+    "writeup-files.zip": path.resolve(process.cwd(), "kaggle-submission", "writeup-files.zip"),
+  };
+  app.get("/downloads/:filename", (req, res) => {
+    const targetPath = ALLOWED_DOWNLOADS[req.params.filename];
+    if (!targetPath || !fs.existsSync(targetPath)) {
+      res.status(404).json({ error: "Download file not found" });
+      return;
+    }
+    res.download(targetPath, req.params.filename);
+  });
 
   const server = http.createServer(app);
   attachLiveGuardWebSocket(server);
