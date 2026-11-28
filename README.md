@@ -12,7 +12,7 @@
 [![Vite](https://img.shields.io/badge/Vite-8.3.0-646CFF?logo=vite&logoColor=white)](package.json)
 [![License](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-[Live app](https://scamshield-3707.ai.studio) · [3-min demo video](DEMO_VIDEO_URL) · [Architecture guide (`agent.md`)](agent.md) · [Evaluation results](eval/RESULTS.md)
+[Live app](https://scamshield-3707.ai.studio) · [3-min demo video](DEMO_VIDEO_URL) · [Architecture & flows](docs/architecture.md) · [Agent guide (`agent.md`)](agent.md) · [Evaluation results](eval/RESULTS.md)
 
 ---
 
@@ -73,7 +73,7 @@ Use two devices (or two browser profiles signed in with verified Google accounts
 
 ## 5. Architecture
 
-All `GEMINI_API_KEY` credentials stay exclusively on the Express server ([`server/gemini.ts`](server/gemini.ts)). Every HTTP `/api/*` endpoint except `GET /api/health` validates a Firebase ID token via [`requireFirebaseAuth`](server/auth.ts), and the `/live-guard` WebSocket proxy verifies `?token=` on HTTP upgrade ([`server/liveGuard.ts`](server/liveGuard.ts)). Browser Live Call Guard receives only a single-use, model-constrained ephemeral token from [`POST /api/live-token`](server/routes.ts).
+All `GEMINI_API_KEY` credentials stay exclusively on the Express server ([`server/gemini.ts`](server/gemini.ts)). Every HTTP `/api/*` endpoint except `GET /api/health` validates a Firebase ID token via [`requireFirebaseAuth`](server/auth.ts), and the `/live-guard` WebSocket proxy verifies `?token=` on HTTP upgrade ([`server/liveGuard.ts`](server/liveGuard.ts)). Browser Live Call Guard receives only a single-use, model-constrained ephemeral token from [`POST /api/live-token`](server/routes.ts). For the full set of system, multi-agent, sequence, and repository-structure diagrams, see [`docs/architecture.md`](docs/architecture.md).
 
 ```mermaid
 flowchart LR
@@ -378,7 +378,7 @@ Live Call Guard includes a reproducible benchmark of **40 hand-written test tran
 
 ### Reproducing Evaluation Results
 
-- **CLI evaluation (writes [`eval/results.json`](eval/results.json) and [`eval/RESULTS.md`](eval/RESULTS.md)):**
+- **CLI evaluation (writes `eval/results.json` and [`eval/RESULTS.md`](eval/RESULTS.md)):**
   ```bash
   GEMINI_API_KEY="your-key" npm run eval
   ```
@@ -425,6 +425,12 @@ npm run eval         # Run 40-case real Gemini evaluation -> eval/RESULTS.md
 ### Project Structure
 
 ```text
+├── .github/
+│   ├── ISSUE_TEMPLATE/
+│   │   └── bug_report.md              # Standard bug report template
+│   ├── PULL_REQUEST_TEMPLATE.md       # Safety & verification checklist for PRs
+│   └── workflows/
+│       └── ci.yml                     # GitHub Actions CI (typecheck, eslint, vite build)
 ├── server.ts                          # Express + Vite dev/prod entry point (port 3000) & WS attach
 ├── server/
 │   ├── auth.ts                        # Firebase Admin ID token verification & per-user rate limiter
@@ -438,17 +444,20 @@ npm run eval         # Run 40-case real Gemini evaluation -> eval/RESULTS.md
 │   └── types.ts                       # Shared TypeScript interfaces across client & server
 ├── src/
 │   ├── App.tsx                        # Auth, Firestore subscriptions, Parent/Guardian shell, /stage & /eval routes
+│   ├── main.tsx                       # React entry point & PWA service worker registration
+│   ├── index.css                      # Tailwind CSS v4 & Midnight Shield theme tokens
 │   ├── firebase.ts                    # Firebase client SDK initialization & Google auth
 │   ├── i18n/translations.ts           # UI strings & Tamil/Hindi/English spoken label maps
 │   ├── services/firestoreService.ts   # Family pairing, checks, alerts, parentLiveState & pattern memory sync
 │   ├── utils/media.ts                 # Authenticated fetchWithRetry, image compression, Gemini TTS playback
 │   └── components/
 │       ├── CheckScreen.tsx            # Multi-item check, video call check, Link X-Ray, Deep Research
+│       ├── ErrorBoundary.tsx          # React error fallback UI
 │       ├── EvalScreen.tsx             # Guardian-only /eval runner & Copy as Markdown export
 │       ├── GuardianDashboard.tsx      # Alert queue, HOLD/Safe controls, weekly summaries, report drafts
 │       ├── HistoryScreen.tsx          # Family check history & Pause Before Pay timelines
 │       ├── ImpactScreen.tsx           # Aggregated family counters & tester logs
-│       ├── LandingScreen.tsx          # Public landing view & MHA 2025 figures
+│       ├── LandingScreen.tsx          # Public landing view, hero shield & MHA 2025 figures
 │       ├── LessonsScreen.tsx          # Scam Safety Lessons powered by gemini-4-neon
 │       ├── LiveCallGuard.tsx          # AudioWorklet speakerphone capture, ephemeral Live captions, alerts
 │       ├── ParentHome.tsx             # Elder-friendly home screen
@@ -458,26 +467,34 @@ npm run eval         # Run 40-case real Gemini evaluation -> eval/RESULTS.md
 │       ├── SettingsScreen.tsx         # Voice language, region (IN/US), text size, family pairing
 │       ├── SetupScreen.tsx            # 6-digit family code & QR onboarding
 │       ├── StagePresenterView.tsx     # Full-screen /stage guardian presenter view & live phone mirror
-│       ├── ThemeVisuals.tsx           # Space background & status rings
+│       ├── ThemeVisuals.tsx           # Space background, GlowShield & status pulse rings
 │       ├── ToastAndDialog.tsx         # Non-blocking toast notifications
 │       ├── VoiceAssistant.tsx         # Hands-free Voice Companion (/live-guard WS)
 │       ├── VoiceInputButton.tsx       # Voice dictation helper for inputs
 │       └── WhyScamShieldDecided.tsx   # Expandable AI decision, worker, sandbox & research breakdown
 ├── public/
-│   └── pcm-worklet.js                 # AudioWorklet processor capturing 16 kHz Int16 PCM frames
+│   ├── pcm-worklet.js                 # AudioWorklet processor capturing 16 kHz Int16 PCM frames
+│   └── theme/                         # Shield state PNGs, og-image.png & PWA app-icon-*.png assets
 ├── eval/
 │   └── call-guard-cases.json          # 40 hand-written EN/TA/HI scam, legit & adversarial test transcripts
 ├── scripts/
 │   └── eval-call-guard.ts             # CLI evaluation runner generating eval/results.json & eval/RESULTS.md
 ├── docs/
 │   ├── assets/                        # Documentation screenshots & media (.gitkeep)
+│   ├── architecture.md                # Visual architecture, flow diagrams & repo structure
 │   └── security-spec.md               # Security specification & threat model
+├── index.html                         # HTML shell, OG/Twitter cards & PWA meta tags
+├── vite.config.ts                     # Vite + React + Tailwind + Workbox PWA configuration
+├── eslint.config.mjs                  # ESLint security-rules configuration
 ├── firestore.rules                    # Production Cloud Firestore security rules
 ├── firestore.rules.test.ts            # Rules test suite
 ├── firebase-blueprint.json            # Firestore collection schema blueprint
+├── package.json                       # Scripts (dev, build, typecheck, lint, eval) & dependencies
+├── CONTRIBUTING.md                    # Local setup, checks & safety contribution guide
 ├── LICENSE                            # Apache-2.0 License
 ├── SECURITY.md                        # Vulnerability reporting & safety invariants
-└── agent.md                           # Concise repository guide for reviewers
+├── README.md                          # Project overview, judging matrix & setup guide
+└── agent.md                           # Concise agent system guide for reviewers
 ```
 
 ### API & Route Reference
