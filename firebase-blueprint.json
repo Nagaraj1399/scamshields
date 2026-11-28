@@ -1,0 +1,304 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile linking a user to their ScamShield family and active role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "familyId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["parent", "guardian"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "familyId", "role", "createdAt", "updatedAt"]
+    },
+    "FamilyCode": {
+      "title": "FamilyCode",
+      "description": "6-digit pairing code lookup mapping a code to a family ID without exposing PII.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[0-9]{6}$" },
+        "familyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "language": { "type": "string", "enum": ["ta", "hi", "en"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "familyId", "creatorUid", "parentName", "language", "createdAt"]
+    },
+    "Family": {
+      "title": "Family",
+      "description": "A paired parent and guardian family unit.",
+      "type": "object",
+      "properties": {
+        "familyCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[0-9]{6}$" },
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guardianUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "parentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "guardianName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "guardianPhone": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "language": { "type": "string", "enum": ["ta", "hi", "en"] },
+        "region": { "type": "string", "enum": ["IN", "US"] },
+        "parentLiveState": { "type": "object", "description": "Live mirror of the paired parent's current state (idle, listening, warning, paused, guardian_decision)." },
+        "protectedInr": { "type": "number" },
+        "checksCount": { "type": "number" },
+        "scamsCaughtCount": { "type": "number" },
+        "escalationsCount": { "type": "number" },
+        "sandboxCount": { "type": "number" },
+        "videoCount": { "type": "number" },
+        "researchCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyCode", "parentUid", "guardianUid", "parentName", "guardianName",
+        "guardianPhone", "language", "protectedInr", "checksCount",
+        "scamsCaughtCount", "escalationsCount", "sandboxCount", "videoCount",
+        "researchCount", "createdAt", "updatedAt"
+      ]
+    },
+    "ScamCheck": {
+      "title": "ScamCheck",
+      "description": "A message, screenshot, audio, video, or live call check performed for a family.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guardianUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "sourceType": { "type": "string", "enum": ["text", "screenshot", "audio", "video", "live_call", "share"] },
+        "language": { "type": "string", "enum": ["ta", "hi", "en"] },
+        "originalText": { "type": "string", "minLength": 0, "maxLength": 10000 },
+        "englishText": { "type": "string", "minLength": 0, "maxLength": 10000 },
+        "detectedLanguage": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "phoneNumbers": { "type": "array" },
+        "upiIds": { "type": "array" },
+        "links": { "type": "array" },
+        "appOrCompanyNames": { "type": "array" },
+        "amountInr": { "type": "number" },
+        "verdict": { "type": "string", "enum": ["SCAM", "SUSPICIOUS", "SAFE"] },
+        "scamType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "asksFor": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "pressureLevel": { "type": "number" },
+        "isScamProb": { "type": "number" },
+        "scamTypeConfidence": { "type": "number" },
+        "pressureConfidence": { "type": "number" },
+        "asksForConfidence": { "type": "number" },
+        "decisionLatencyMs": { "type": "number" },
+        "triageMode": { "type": "string", "enum": ["decision-1", "hydrogen"] },
+        "escalatedToNeon": { "type": "boolean" },
+        "reasonLocal": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "whatToDoLocal": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "rememberTipLocal": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "patternMatchesCount": { "type": "number" },
+        "userHelpful": { "type": "string", "enum": ["", "up", "down"] },
+        "userConfirmedScam": { "type": "string", "enum": ["", "yes", "no", "unsure"] },
+        "guardianGroundTruth": { "type": "string", "enum": ["", "confirmed_scam", "false_alarm"] },
+        "urgentSentMoney": { "type": "boolean" },
+        "whyDetails": { "type": "object" },
+        "linkXray": { "type": "object" },
+        "videoFlags": { "type": "array" },
+        "researchReport": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyId", "createdByUid", "parentUid", "guardianUid", "sourceType", "language",
+        "originalText", "englishText", "detectedLanguage", "phoneNumbers", "upiIds",
+        "links", "appOrCompanyNames", "amountInr", "verdict", "scamType", "asksFor",
+        "pressureLevel", "isScamProb", "scamTypeConfidence", "pressureConfidence",
+        "asksForConfidence", "decisionLatencyMs", "triageMode", "escalatedToNeon",
+        "reasonLocal", "whatToDoLocal", "rememberTipLocal", "patternMatchesCount",
+        "userHelpful", "userConfirmedScam", "guardianGroundTruth", "urgentSentMoney",
+        "whyDetails", "createdAt", "updatedAt"
+      ]
+    },
+    "GuardianAlert": {
+      "title": "GuardianAlert",
+      "description": "Real-time alert sent to the guardian when a scam, suspicious item, live call warning, or urgent money transfer occurs.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "checkId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guardianUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "urgent": { "type": "boolean" },
+        "verdict": { "type": "string", "enum": ["SCAM", "SUSPICIOUS", "URGENT"] },
+        "scamType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "asksFor": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "pauseBeforePay": { "type": "boolean" },
+        "guardianDecision": { "type": "string", "enum": ["", "hold_scam", "safe"] },
+        "decidedAt": { "type": "string", "format": "date-time" },
+        "decidedBy": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "parentContinuedAnyway": { "type": "boolean" },
+        "pauseTimeline": { "type": "array" },
+        "maskedEntities": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "amountInr": { "type": "number" },
+        "evidenceQuote": { "type": "string", "minLength": 0, "maxLength": 2000 },
+        "sourceType": { "type": "string", "enum": ["check", "live_call", "video", "urgent_money"] },
+        "status": { "type": "string", "enum": ["new", "acknowledged", "confirmed_scam", "false_alarm"] },
+        "blockedPhoneDone": { "type": "boolean" },
+        "blockedUpiDone": { "type": "boolean" },
+        "cybercrimeDraft": { "type": "object" },
+        "decisionDetails": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyId", "checkId", "createdByUid", "parentUid", "guardianUid", "urgent",
+        "verdict", "scamType", "maskedEntities", "amountInr", "evidenceQuote",
+        "sourceType", "status", "blockedPhoneDone", "blockedUpiDone",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "WeeklySummary": {
+      "title": "WeeklySummary",
+      "description": "Weekly family risk summary scored by Decision 1 and summarized by Neon.",
+      "type": "object",
+      "properties": {
+        "familyId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guardianUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "summaryText": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "riskTrend": { "type": "string", "enum": ["rising", "stable", "improving"] },
+        "checksAnalyzed": { "type": "number" },
+        "scamsBlocked": { "type": "number" },
+        "avgRiskScore": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familyId", "createdByUid", "parentUid", "guardianUid", "summaryText",
+        "riskTrend", "checksAnalyzed", "scamsBlocked", "avgRiskScore", "createdAt"
+      ]
+    },
+    "ScamPattern": {
+      "title": "ScamPattern",
+      "description": "Anonymized pattern memory entry keyed by non-reversible hash of phone/UPI/link/app.",
+      "type": "object",
+      "properties": {
+        "patternKey": { "type": "string", "minLength": 8, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["phone", "upi", "link", "app"] },
+        "maskedValue": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "scamType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "reportCount": { "type": "number" },
+        "confirmedCount": { "type": "number" },
+        "totalInr": { "type": "number" },
+        "isAnonymized": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "patternKey", "kind", "maskedValue", "scamType", "reportCount",
+        "confirmedCount", "totalInr", "isAnonymized", "createdAt", "updatedAt"
+      ]
+    },
+    "RadarReport": {
+      "title": "RadarReport",
+      "description": "Anonymized confirmed scam event for community Scam Radar trend chart.",
+      "type": "object",
+      "properties": {
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scamType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "amountInr": { "type": "number" },
+        "maskedIndicator": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "dayKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "isAnonymized": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["createdByUid", "scamType", "amountInr", "maskedIndicator", "dayKey", "isAnonymized", "createdAt"]
+    },
+    "PilotStudy": {
+      "title": "PilotStudy",
+      "description": "Real user pilot test record entered in guardian settings.",
+      "type": "object",
+      "properties": {
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "testerFirstName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "ageGroup": { "type": "string", "enum": ["50-59", "60-69", "70-79", "80+"] },
+        "language": { "type": "string", "enum": ["ta", "hi", "en"] },
+        "messagesChecked": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "identifiedScam": { "type": "boolean" },
+        "timeTakenSec": { "type": "number" },
+        "quote": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "createdByUid", "testerFirstName", "ageGroup", "language",
+        "messagesChecked", "identifiedScam", "timeTakenSec", "quote", "createdAt"
+      ]
+    },
+    "GlobalCounter": {
+      "title": "GlobalCounter",
+      "description": "Live aggregated counters across families for the Impact screen.",
+      "type": "object",
+      "properties": {
+        "familiesProtected": { "type": "number" },
+        "scamsCaught": { "type": "number" },
+        "protectedInr": { "type": "number" },
+        "checksTotal": { "type": "number" },
+        "decisionLatencySumMs": { "type": "number" },
+        "decisionLatencyCount": { "type": "number" },
+        "confirmedTrueCount": { "type": "number" },
+        "groundTruthTotalCount": { "type": "number" },
+        "escalationsToNeon": { "type": "number" },
+        "linksInspected": { "type": "number" },
+        "videosAnalyzed": { "type": "number" },
+        "legitimacyReports": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "familiesProtected", "scamsCaught", "protectedInr", "checksTotal",
+        "decisionLatencySumMs", "decisionLatencyCount", "confirmedTrueCount",
+        "groundTruthTotalCount", "escalationsToNeon", "linksInspected",
+        "videosAnalyzed", "legitimacyReports", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile containing PII (email) and active family link."
+    },
+    "/familyCodes/{code}": {
+      "schema": { "$ref": "#/entities/FamilyCode" },
+      "description": "6-digit pairing code lookup without PII."
+    },
+    "/families/{familyId}": {
+      "schema": { "$ref": "#/entities/Family" },
+      "description": "Paired parent and guardian family document."
+    },
+    "/families/{familyId}/checks/{checkId}": {
+      "schema": { "$ref": "#/entities/ScamCheck" },
+      "description": "Checks and analyses belonging to a family."
+    },
+    "/families/{familyId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/GuardianAlert" },
+      "description": "Guardian alerts belonging to a family."
+    },
+    "/families/{familyId}/summaries/{summaryId}": {
+      "schema": { "$ref": "#/entities/WeeklySummary" },
+      "description": "Weekly family risk summaries."
+    },
+    "/scamPatterns/{patternId}": {
+      "schema": { "$ref": "#/entities/ScamPattern" },
+      "description": "Anonymized pattern memory across reported phone/UPI/links/apps."
+    },
+    "/radarReports/{reportId}": {
+      "schema": { "$ref": "#/entities/RadarReport" },
+      "description": "Anonymized confirmed scam radar entries."
+    },
+    "/pilotStudies/{studyId}": {
+      "schema": { "$ref": "#/entities/PilotStudy" },
+      "description": "Real user pilot study test logs."
+    },
+    "/globalCounters/{counterId}": {
+      "schema": { "$ref": "#/entities/GlobalCounter" },
+      "description": "Live aggregated counters for the Impact dashboard."
+    }
+  }
+}

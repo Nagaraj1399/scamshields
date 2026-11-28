@@ -1,0 +1,541 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[0-9]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isEmailVerified() && request.auth.uid == userId;
+    }
+
+    function isFamilyDocMember(data) {
+      return data.parentUid == request.auth.uid || (data.guardianUid != '' && data.guardianUid == request.auth.uid);
+    }
+
+    function isFamilyMember(familyId) {
+      return exists(/databases/$(database)/documents/families/$(familyId)) &&
+        isFamilyDocMember(get(/databases/$(database)/documents/families/$(familyId)).data);
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 300));
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'familyId', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'familyId', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.familyId is string && data.familyId.size() <= 128
+        && data.role in ['parent', 'guardian']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFamilyCode(data) {
+      return data.keys().hasAll(['code', 'familyId', 'creatorUid', 'parentName', 'language', 'createdAt'])
+        && data.keys().hasOnly(['code', 'familyId', 'creatorUid', 'parentName', 'language', 'createdAt'])
+        && isValidCode(data.code)
+        && isValidId(data.familyId)
+        && isValidId(data.creatorUid)
+        && data.creatorUid == request.auth.uid
+        && data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 80
+        && data.language in ['ta', 'hi', 'en']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidParentLiveState(state) {
+      return state is map
+        && state.keys().hasAll(['phase', 'updatedAtIso'])
+        && state.keys().hasOnly([
+          'phase', 'alertId', 'scamType', 'asksFor', 'caption', 'guardianDecision', 'updatedAtIso'
+        ])
+        && state.phase in ['idle', 'listening', 'warning', 'paused', 'guardian_decision']
+        && state.updatedAtIso is string && state.updatedAtIso.size() >= 10 && state.updatedAtIso.size() <= 40
+        && (!('alertId' in state) || (state.alertId is string && state.alertId.size() <= 128))
+        && (!('scamType' in state) || (state.scamType is string && state.scamType.size() <= 64))
+        && (!('asksFor' in state) || (state.asksFor is string && state.asksFor.size() <= 64))
+        && (!('caption' in state) || (state.caption is string && state.caption.size() <= 600))
+        && (!('guardianDecision' in state) || state.guardianDecision in ['', 'hold_scam', 'safe']);
+    }
+
+    function isValidFamily(data) {
+      return data.keys().hasAll([
+          'familyCode', 'parentUid', 'guardianUid', 'parentName', 'guardianName',
+          'guardianPhone', 'language', 'protectedInr', 'checksCount',
+          'scamsCaughtCount', 'escalationsCount', 'sandboxCount', 'videoCount',
+          'researchCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'familyCode', 'parentUid', 'guardianUid', 'parentName', 'guardianName',
+          'guardianPhone', 'language', 'region', 'parentLiveState',
+          'protectedInr', 'checksCount',
+          'scamsCaughtCount', 'escalationsCount', 'sandboxCount', 'videoCount',
+          'researchCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidCode(data.familyCode)
+        && isValidId(data.parentUid)
+        && data.guardianUid is string && data.guardianUid.size() <= 128
+        && data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 80
+        && data.guardianName is string && data.guardianName.size() >= 1 && data.guardianName.size() <= 80
+        && data.guardianPhone is string && data.guardianPhone.size() >= 4 && data.guardianPhone.size() <= 32
+        && data.language in ['ta', 'hi', 'en']
+        && (!('region' in data) || data.region in ['IN', 'US'])
+        && (!('parentLiveState' in data) || isValidParentLiveState(data.parentLiveState))
+        && data.protectedInr is number && data.protectedInr >= 0
+        && data.checksCount is number && data.checksCount >= 0
+        && data.scamsCaughtCount is number && data.scamsCaughtCount >= 0
+        && data.escalationsCount is number && data.escalationsCount >= 0
+        && data.sandboxCount is number && data.sandboxCount >= 0
+        && data.videoCount is number && data.videoCount >= 0
+        && data.researchCount is number && data.researchCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScamCheck(data) {
+      return data.keys().hasAll([
+          'familyId', 'createdByUid', 'parentUid', 'guardianUid', 'sourceType', 'language',
+          'originalText', 'englishText', 'detectedLanguage', 'phoneNumbers', 'upiIds',
+          'links', 'appOrCompanyNames', 'amountInr', 'verdict', 'scamType', 'asksFor',
+          'pressureLevel', 'isScamProb', 'scamTypeConfidence', 'pressureConfidence',
+          'asksForConfidence', 'decisionLatencyMs', 'triageMode', 'escalatedToNeon',
+          'reasonLocal', 'whatToDoLocal', 'rememberTipLocal', 'patternMatchesCount',
+          'userHelpful', 'userConfirmedScam', 'guardianGroundTruth', 'urgentSentMoney',
+          'whyDetails', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'familyId', 'createdByUid', 'parentUid', 'guardianUid', 'sourceType', 'language',
+          'originalText', 'englishText', 'detectedLanguage', 'phoneNumbers', 'upiIds',
+          'links', 'appOrCompanyNames', 'amountInr', 'verdict', 'scamType', 'asksFor',
+          'pressureLevel', 'isScamProb', 'scamTypeConfidence', 'pressureConfidence',
+          'asksForConfidence', 'decisionLatencyMs', 'triageMode', 'escalatedToNeon',
+          'reasonLocal', 'whatToDoLocal', 'rememberTipLocal', 'patternMatchesCount',
+          'userHelpful', 'userConfirmedScam', 'guardianGroundTruth', 'urgentSentMoney',
+          'whyDetails', 'linkXray', 'videoFlags', 'researchReport', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.familyId)
+        && isValidId(data.createdByUid)
+        && isValidId(data.parentUid)
+        && data.guardianUid is string && data.guardianUid.size() <= 128
+        && data.sourceType in ['text', 'screenshot', 'audio', 'video', 'live_call', 'share']
+        && data.language in ['ta', 'hi', 'en']
+        && data.originalText is string && data.originalText.size() <= 10000
+        && data.englishText is string && data.englishText.size() <= 10000
+        && data.detectedLanguage is string && data.detectedLanguage.size() >= 1 && data.detectedLanguage.size() <= 64
+        && isBoundedStringList(data.phoneNumbers, 10)
+        && isBoundedStringList(data.upiIds, 10)
+        && isBoundedStringList(data.links, 10)
+        && isBoundedStringList(data.appOrCompanyNames, 10)
+        && data.amountInr is number && data.amountInr >= 0
+        && data.verdict in ['SCAM', 'SUSPICIOUS', 'SAFE']
+        && data.scamType is string && data.scamType.size() >= 1 && data.scamType.size() <= 64
+        && data.asksFor is string && data.asksFor.size() >= 1 && data.asksFor.size() <= 64
+        && data.pressureLevel is number && data.pressureLevel >= 0 && data.pressureLevel <= 3
+        && data.isScamProb is number && data.isScamProb >= 0 && data.isScamProb <= 1
+        && data.scamTypeConfidence is number && data.scamTypeConfidence >= 0 && data.scamTypeConfidence <= 1
+        && data.pressureConfidence is number && data.pressureConfidence >= 0 && data.pressureConfidence <= 1
+        && data.asksForConfidence is number && data.asksForConfidence >= 0 && data.asksForConfidence <= 1
+        && data.decisionLatencyMs is number && data.decisionLatencyMs >= 0
+        && data.triageMode in ['decision-1', 'hydrogen']
+        && data.escalatedToNeon is bool
+        && data.reasonLocal is string && data.reasonLocal.size() >= 1 && data.reasonLocal.size() <= 2000
+        && data.whatToDoLocal is string && data.whatToDoLocal.size() >= 1 && data.whatToDoLocal.size() <= 2000
+        && data.rememberTipLocal is string && data.rememberTipLocal.size() >= 1 && data.rememberTipLocal.size() <= 500
+        && data.patternMatchesCount is number && data.patternMatchesCount >= 0
+        && data.userHelpful in ['', 'up', 'down']
+        && data.userConfirmedScam in ['', 'yes', 'no', 'unsure']
+        && data.guardianGroundTruth in ['', 'confirmed_scam', 'false_alarm']
+        && data.urgentSentMoney is bool
+        && data.whyDetails is map
+        && (!('linkXray' in data) || data.linkXray is map)
+        && (!('videoFlags' in data) || (data.videoFlags is list && data.videoFlags.size() <= 50))
+        && (!('researchReport' in data) || data.researchReport is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuardianAlert(data) {
+      return data.keys().hasAll([
+          'familyId', 'checkId', 'createdByUid', 'parentUid', 'guardianUid', 'urgent',
+          'verdict', 'scamType', 'maskedEntities', 'amountInr', 'evidenceQuote',
+          'sourceType', 'status', 'blockedPhoneDone', 'blockedUpiDone',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'familyId', 'checkId', 'createdByUid', 'parentUid', 'guardianUid', 'urgent',
+          'verdict', 'scamType', 'asksFor', 'pauseBeforePay', 'guardianDecision',
+          'decidedAt', 'decidedBy', 'parentContinuedAnyway', 'pauseTimeline',
+          'maskedEntities', 'amountInr', 'evidenceQuote',
+          'sourceType', 'status', 'blockedPhoneDone', 'blockedUpiDone',
+          'cybercrimeDraft', 'decisionDetails', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.familyId)
+        && data.checkId is string && data.checkId.size() <= 128
+        && isValidId(data.createdByUid)
+        && isValidId(data.parentUid)
+        && data.guardianUid is string && data.guardianUid.size() <= 128
+        && data.urgent is bool
+        && data.verdict in ['SCAM', 'SUSPICIOUS', 'URGENT']
+        && data.scamType is string && data.scamType.size() >= 1 && data.scamType.size() <= 64
+        && (!('asksFor' in data) || (data.asksFor is string && data.asksFor.size() <= 64))
+        && (!('pauseBeforePay' in data) || data.pauseBeforePay is bool)
+        && (!('guardianDecision' in data) || data.guardianDecision in ['', 'hold_scam', 'safe'])
+        && (!('decidedAt' in data) || data.decidedAt is timestamp)
+        && (!('decidedBy' in data) || (data.decidedBy is string && data.decidedBy.size() <= 128))
+        && (!('parentContinuedAnyway' in data) || data.parentContinuedAnyway is bool)
+        && (!('pauseTimeline' in data) || (data.pauseTimeline is list && data.pauseTimeline.size() <= 12 && (data.pauseTimeline.size() == 0 || data.pauseTimeline[0] is map)))
+        && data.maskedEntities is string && data.maskedEntities.size() <= 1000
+        && data.amountInr is number && data.amountInr >= 0
+        && data.evidenceQuote is string && data.evidenceQuote.size() <= 2000
+        && data.sourceType in ['check', 'live_call', 'video', 'urgent_money']
+        && data.status in ['new', 'acknowledged', 'confirmed_scam', 'false_alarm']
+        && data.blockedPhoneDone is bool
+        && data.blockedUpiDone is bool
+        && (!('cybercrimeDraft' in data) || data.cybercrimeDraft is map)
+        && (!('decisionDetails' in data) || data.decisionDetails is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklySummary(data) {
+      return data.keys().hasAll([
+          'familyId', 'createdByUid', 'parentUid', 'guardianUid', 'summaryText',
+          'riskTrend', 'checksAnalyzed', 'scamsBlocked', 'avgRiskScore', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'familyId', 'createdByUid', 'parentUid', 'guardianUid', 'summaryText',
+          'riskTrend', 'checksAnalyzed', 'scamsBlocked', 'avgRiskScore', 'createdAt'
+        ])
+        && isValidId(data.familyId)
+        && isValidId(data.createdByUid)
+        && isValidId(data.parentUid)
+        && data.guardianUid is string && data.guardianUid.size() <= 128
+        && data.summaryText is string && data.summaryText.size() >= 1 && data.summaryText.size() <= 4000
+        && data.riskTrend in ['rising', 'stable', 'improving']
+        && data.checksAnalyzed is number && data.checksAnalyzed >= 0
+        && data.scamsBlocked is number && data.scamsBlocked >= 0
+        && data.avgRiskScore is number && data.avgRiskScore >= 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidScamPattern(data) {
+      return data.keys().hasAll([
+          'patternKey', 'kind', 'maskedValue', 'scamType', 'reportCount',
+          'confirmedCount', 'totalInr', 'isAnonymized', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'patternKey', 'kind', 'maskedValue', 'scamType', 'reportCount',
+          'confirmedCount', 'totalInr', 'isAnonymized', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.patternKey)
+        && data.kind in ['phone', 'upi', 'link', 'app']
+        && data.maskedValue is string && data.maskedValue.size() >= 1 && data.maskedValue.size() <= 200
+        && data.scamType is string && data.scamType.size() >= 1 && data.scamType.size() <= 64
+        && data.reportCount is number && data.reportCount >= 0
+        && data.confirmedCount is number && data.confirmedCount >= 0
+        && data.totalInr is number && data.totalInr >= 0
+        && data.isAnonymized == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRadarReport(data) {
+      return data.keys().hasAll([
+          'createdByUid', 'scamType', 'amountInr', 'maskedIndicator', 'dayKey', 'isAnonymized', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'createdByUid', 'scamType', 'amountInr', 'maskedIndicator', 'dayKey', 'isAnonymized', 'createdAt'
+        ])
+        && isValidId(data.createdByUid)
+        && data.createdByUid == request.auth.uid
+        && data.scamType is string && data.scamType.size() >= 1 && data.scamType.size() <= 64
+        && data.amountInr is number && data.amountInr >= 0
+        && data.maskedIndicator is string && data.maskedIndicator.size() <= 200
+        && data.dayKey is string && data.dayKey.size() == 10 && data.dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.isAnonymized == true
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPilotStudy(data) {
+      return data.keys().hasAll([
+          'createdByUid', 'testerFirstName', 'ageGroup', 'language',
+          'messagesChecked', 'identifiedScam', 'timeTakenSec', 'quote', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'createdByUid', 'testerFirstName', 'ageGroup', 'language',
+          'messagesChecked', 'identifiedScam', 'timeTakenSec', 'quote', 'createdAt'
+        ])
+        && isValidId(data.createdByUid)
+        && data.createdByUid == request.auth.uid
+        && data.testerFirstName is string && data.testerFirstName.size() >= 1 && data.testerFirstName.size() <= 60
+        && data.ageGroup in ['50-59', '60-69', '70-79', '80+']
+        && data.language in ['ta', 'hi', 'en']
+        && data.messagesChecked is string && data.messagesChecked.size() >= 1 && data.messagesChecked.size() <= 500
+        && data.identifiedScam is bool
+        && data.timeTakenSec is number && data.timeTakenSec >= 0 && data.timeTakenSec <= 3600
+        && data.quote is string && data.quote.size() >= 1 && data.quote.size() <= 600
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGlobalCounter(data) {
+      return data.keys().hasAll([
+          'familiesProtected', 'scamsCaught', 'protectedInr', 'checksTotal',
+          'decisionLatencySumMs', 'decisionLatencyCount', 'confirmedTrueCount',
+          'groundTruthTotalCount', 'escalationsToNeon', 'linksInspected',
+          'videosAnalyzed', 'legitimacyReports', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'familiesProtected', 'scamsCaught', 'protectedInr', 'checksTotal',
+          'decisionLatencySumMs', 'decisionLatencyCount', 'confirmedTrueCount',
+          'groundTruthTotalCount', 'escalationsToNeon', 'linksInspected',
+          'videosAnalyzed', 'legitimacyReports', 'updatedAt'
+        ])
+        && data.familiesProtected is number && data.familiesProtected >= 0
+        && data.scamsCaught is number && data.scamsCaught >= 0
+        && data.protectedInr is number && data.protectedInr >= 0
+        && data.checksTotal is number && data.checksTotal >= 0
+        && data.decisionLatencySumMs is number && data.decisionLatencySumMs >= 0
+        && data.decisionLatencyCount is number && data.decisionLatencyCount >= 0
+        && data.confirmedTrueCount is number && data.confirmedTrueCount >= 0
+        && data.groundTruthTotalCount is number && data.groundTruthTotalCount >= 0
+        && data.escalationsToNeon is number && data.escalationsToNeon >= 0
+        && data.linksInspected is number && data.linksInspected >= 0
+        && data.videosAnalyzed is number && data.videosAnalyzed >= 0
+        && data.legitimacyReports is number && data.legitimacyReports >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUser(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['familyId', 'role', 'displayName', 'updatedAt']);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /familyCodes/{code} {
+      allow get: if isEmailVerified() && isValidCode(code);
+      allow list: if false;
+      allow create: if isEmailVerified() && isValidCode(code) && isValidFamilyCode(incoming())
+        && incoming().code == code
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/families/$(incoming().familyId));
+      allow update: if false;
+      allow delete: if isEmailVerified() && isValidCode(code) && existing().creatorUid == request.auth.uid;
+    }
+
+    match /families/{familyId} {
+      allow get: if isEmailVerified() && isValidId(familyId) && isFamilyDocMember(existing());
+      allow list: if isEmailVerified() && (resource.data.parentUid == request.auth.uid || resource.data.guardianUid == request.auth.uid);
+      allow create: if isEmailVerified() && isValidId(familyId) && isValidFamily(incoming())
+        && (incoming().parentUid == request.auth.uid || incoming().guardianUid == request.auth.uid)
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified() && isValidId(familyId) && isValidFamily(incoming())
+        && incoming().familyCode == existing().familyCode
+        && incoming().parentUid == existing().parentUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isFamilyDocMember(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guardianUid', 'parentName', 'guardianName', 'guardianPhone', 'language',
+              'region', 'parentLiveState',
+              'protectedInr', 'checksCount', 'scamsCaughtCount', 'escalationsCount',
+              'sandboxCount', 'videoCount', 'researchCount', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            (existing().guardianUid == '' || existing().guardianUid == existing().parentUid)
+            && incoming().guardianUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['guardianUid', 'guardianName', 'guardianPhone', 'updatedAt'])
+          )
+        );
+      allow delete: if isEmailVerified() && isValidId(familyId) && isFamilyDocMember(existing());
+
+      match /checks/{checkId} {
+        allow get: if isEmailVerified() && isValidId(familyId) && isValidId(checkId) && isFamilyMember(familyId);
+        allow list: if isEmailVerified() && resource.data.familyId == familyId
+          && (resource.data.parentUid == request.auth.uid || resource.data.guardianUid == request.auth.uid);
+        allow create: if isEmailVerified() && isValidId(familyId) && isValidId(checkId)
+          && isValidScamCheck(incoming())
+          && incoming().familyId == familyId
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isFamilyMember(familyId);
+        allow update: if isEmailVerified() && isValidId(familyId) && isValidId(checkId)
+          && isValidScamCheck(incoming())
+          && incoming().familyId == existing().familyId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().parentUid == existing().parentUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isFamilyMember(familyId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['userHelpful', 'userConfirmedScam', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['guardianGroundTruth', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['urgentSentMoney', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['linkXray', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['videoFlags', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['researchReport', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['guardianUid', 'updatedAt'])
+          );
+        allow delete: if isEmailVerified() && isValidId(familyId) && isValidId(checkId) && isFamilyMember(familyId);
+      }
+
+      match /alerts/{alertId} {
+        allow get: if isEmailVerified() && isValidId(familyId) && isValidId(alertId) && isFamilyMember(familyId);
+        allow list: if isEmailVerified() && resource.data.familyId == familyId
+          && (resource.data.parentUid == request.auth.uid || resource.data.guardianUid == request.auth.uid);
+        allow create: if isEmailVerified() && isValidId(familyId) && isValidId(alertId)
+          && isValidGuardianAlert(incoming())
+          && incoming().familyId == familyId
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isFamilyMember(familyId)
+          && (!('parentContinuedAnyway' in incoming()) || incoming().parentContinuedAnyway == false || request.auth.uid == get(/databases/$(database)/documents/families/$(familyId)).data.parentUid);
+        allow update: if isEmailVerified() && isValidId(familyId) && isValidId(alertId)
+          && isValidGuardianAlert(incoming())
+          && incoming().familyId == existing().familyId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().parentUid == existing().parentUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isFamilyMember(familyId)
+          && (
+            (
+              !(existing().status in ['confirmed_scam', 'false_alarm'])
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+            || (
+              !(existing().status in ['confirmed_scam', 'false_alarm'])
+              && request.auth.uid == get(/databases/$(database)/documents/families/$(familyId)).data.guardianUid
+              && incoming().guardianDecision in ['hold_scam', 'safe']
+              && incoming().decidedBy == request.auth.uid
+              && incoming().decidedAt == request.time
+              && incoming().status in ['confirmed_scam', 'false_alarm']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['guardianDecision', 'decidedAt', 'decidedBy', 'status', 'pauseTimeline', 'updatedAt'])
+            )
+            || (
+              request.auth.uid == get(/databases/$(database)/documents/families/$(familyId)).data.parentUid
+              && incoming().parentContinuedAnyway == true
+              && incoming().diff(existing()).affectedKeys().hasOnly(['parentContinuedAnyway', 'pauseTimeline', 'updatedAt'])
+            )
+            || incoming().diff(existing()).affectedKeys().hasOnly(['blockedPhoneDone', 'blockedUpiDone', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['cybercrimeDraft', 'updatedAt'])
+            || (
+              incoming().guardianUid == get(/databases/$(database)/documents/families/$(familyId)).data.guardianUid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['guardianUid', 'updatedAt'])
+            )
+          );
+        allow delete: if isEmailVerified() && isValidId(familyId) && isValidId(alertId) && isFamilyMember(familyId);
+      }
+
+      match /summaries/{summaryId} {
+        allow get: if isEmailVerified() && isValidId(familyId) && isValidId(summaryId) && isFamilyMember(familyId);
+        allow list: if isEmailVerified() && resource.data.familyId == familyId
+          && (resource.data.parentUid == request.auth.uid || resource.data.guardianUid == request.auth.uid);
+        allow create: if isEmailVerified() && isValidId(familyId) && isValidId(summaryId)
+          && isValidWeeklySummary(incoming())
+          && incoming().familyId == familyId
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && isFamilyMember(familyId);
+        allow update: if false;
+        allow delete: if isEmailVerified() && isValidId(familyId) && isValidId(summaryId) && isFamilyMember(familyId);
+      }
+    }
+
+    match /scamPatterns/{patternId} {
+      allow get: if isEmailVerified() && isValidId(patternId) && existing().isAnonymized == true;
+      allow list: if isEmailVerified() && resource.data.isAnonymized == true;
+      allow create: if isEmailVerified() && isValidId(patternId) && isValidScamPattern(incoming())
+        && incoming().patternKey == patternId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified() && isValidId(patternId) && isValidScamPattern(incoming())
+        && incoming().patternKey == existing().patternKey
+        && incoming().kind == existing().kind
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['reportCount', 'confirmedCount', 'totalInr', 'scamType', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /radarReports/{reportId} {
+      allow get: if isEmailVerified() && isValidId(reportId) && existing().isAnonymized == true;
+      allow list: if isEmailVerified() && resource.data.isAnonymized == true;
+      allow create: if isEmailVerified() && isValidId(reportId) && isValidRadarReport(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isEmailVerified() && isValidId(reportId) && existing().createdByUid == request.auth.uid;
+    }
+
+    match /pilotStudies/{studyId} {
+      allow get: if isEmailVerified() && isValidId(studyId) && existing().createdByUid == request.auth.uid;
+      allow list: if isEmailVerified() && resource.data.createdByUid == request.auth.uid;
+      allow create: if isEmailVerified() && isValidId(studyId) && isValidPilotStudy(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isEmailVerified() && isValidId(studyId) && existing().createdByUid == request.auth.uid;
+    }
+
+    match /globalCounters/{counterId} {
+      allow get: if isEmailVerified() && isValidId(counterId);
+      allow list: if false;
+      allow create: if isEmailVerified() && isValidId(counterId) && isValidGlobalCounter(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailVerified() && isValidId(counterId) && isValidGlobalCounter(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'familiesProtected', 'scamsCaught', 'protectedInr', 'checksTotal',
+          'decisionLatencySumMs', 'decisionLatencyCount', 'confirmedTrueCount',
+          'groundTruthTotalCount', 'escalationsToNeon', 'linksInspected',
+          'videosAnalyzed', 'legitimacyReports', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

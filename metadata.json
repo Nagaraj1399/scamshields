@@ -1,0 +1,10 @@
+{
+  "name": "ScamShield",
+  "description": "ScamShield puts Gemini on every call, message and link Amma receives — it catches the scam in seconds, warns her in Tamil, and alerts her guardian before a single rupee leaves her account.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
